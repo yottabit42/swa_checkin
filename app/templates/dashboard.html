@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — SWA Auto Check-In{% endblock %}
+{% block body_class %}page-dashboard{% endblock %}
+
+{% block body %}
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-group">
+      <img src="/static/icon.svg" alt="" width="32" height="32" class="brand-icon">
+      <div class="brand-text">
+        <h1 class="brand-title">SWA Auto Check-In</h1>
+        <div class="live-indicator">
+          <span id="sse-dot" class="status-dot dot-connecting" aria-hidden="true"></span>
+          <span id="sse-label">Connecting live feed&hellip;</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="ntp-group" aria-live="polite">
+        <span id="ntp-pill" class="pill pill-muted">NTP: syncing&hellip;</span>
+        <button id="btn-ntp-sync" type="button" class="btn btn-ghost btn-sm" title="Re-synchronize NTP atomic clock">Re-sync</button>
+      </div>
+
+      <div class="push-group">
+        <button id="btn-push-toggle" type="button" class="btn btn-secondary btn-sm">Enable Alerts</button>
+        <button id="btn-push-test" type="button" class="btn btn-ghost btn-sm hidden">Test Push</button>
+      </div>
+
+      <button id="btn-dry-run" type="button" class="btn btn-amber btn-sm">Dry-Run (8s)</button>
+      <button id="btn-open-settings" type="button" class="btn btn-ghost btn-sm">Settings &amp; Logs</button>
+      <button id="btn-new-trip" type="button" class="btn btn-primary btn-sm">+ New Trip</button>
+
+      <div class="auth-group">
+        <button id="btn-logout" type="button" class="btn btn-ghost btn-sm">Log Out</button>
+        <button id="btn-logout-all" type="button" class="btn btn-danger-ghost btn-sm" title="Revoke all sessions across all devices">Log Out All</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div id="push-fallback-banner" class="banner banner-info hidden" role="status" aria-live="polite">
+  <span id="push-fallback-text">Browser push notifications are unavailable; live in-tab alerts remain active while this page is open.</span>
+  <button id="btn-dismiss-banner" type="button" class="btn btn-ghost btn-xs">Dismiss</button>
+</div>
+
+<div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+<main class="main-shell">
+  <section class="stats-strip" aria-label="Flight check-in overview">
+    <div class="stat-card">
+      <span class="stat-label">Scheduled / Active</span>
+      <strong id="stat-active-trips" class="stat-value">0</strong>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Total Passengers</span>
+      <strong id="stat-total-passengers" class="stat-value">0</strong>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Next Check-In</span>
+      <strong id="stat-next-countdown" class="stat-value mono">--:--:--</strong>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Default Engine</span>
+      <strong id="stat-default-engine" class="stat-value">Browser</strong>
+    </div>
+  </section>
+
+  <section class="trips-section" aria-labelledby="trips-heading">
+    <div class="section-header">
+      <h2 id="trips-heading">Trips &amp; Check-In Queue</h2>
+      <span class="section-hint">PNRs and names stay masked until explicitly revealed (auto-hides after 15s).</span>
+    </div>
+
+    <div id="trips-empty" class="empty-state hidden">
+      <div class="empty-icon" aria-hidden="true">&#9992;</div>
+      <h3>No trips scheduled yet</h3>
+      <p>Add your Southwest confirmation numbers and exact 24-hour check-in time, or run an instant 8-second dry-run to test alerts.</p>
+      <div class="empty-actions">
+        <button id="btn-empty-new-trip" type="button" class="btn btn-primary">+ Schedule a Trip</button>
+        <button id="btn-empty-dry-run" type="button" class="btn btn-amber">Run 8s Dry-Run</button>
+      </div>
+    </div>
+
+    <div id="trips-container" class="trips-list"></div>
+  </section>
+</main>
+
+<!-- Add / Edit Trip Modal -->
+<dialog id="trip-dialog" class="modal modal-lg" aria-labelledby="trip-dialog-title" closedby="any">
+  <div class="modal-header">
+    <h1 id="trip-dialog-title">Schedule New Trip</h1>
+    <button type="button" class="btn-icon-close" data-close-dialog="trip-dialog" aria-label="Close modal">&times;</button>
+  </div>
+  <form id="trip-form" class="modal-body" method="post" action="/api/trips" aria-labelledby="trip-dialog-title">
+    <input type="hidden" id="trip-id-input" name="trip_id" value="">
+
+    <div id="trip-form-error" class="alert alert-danger hidden" role="alert" aria-live="polite"></div>
+
+    <div class="form-grid">
+      <div class="field field-span-2">
+        <label for="trip-label">Trip Label <span class="req">*</span></label>
+        <input id="trip-label" name="label" type="text" required maxlength="100" autofocus placeholder="e.g. DAL -> DEN Outbound">
+        <p class="field-help">Used in notifications — avoid putting PNRs or full names here.</p>
+      </div>
+
+      <div class="field">
+        <label for="trip-checkin-time">Check-In Date &amp; Time (24h) <span class="req">*</span></label>
+        <input id="trip-checkin-time" name="checkin_time_str" type="datetime-local" step="1" required>
+        <p class="field-help">Exact time check-in opens (24h before departure).</p>
+      </div>
+
+      <div class="field">
+        <label for="trip-timezone">Timezone <span class="req">*</span></label>
+        <select id="trip-timezone" name="timezone" required>
+          <option value="America/Chicago" selected>America/Chicago (Central)</option>
+          <option value="America/New_York">America/New_York (Eastern)</option>
+          <option value="America/Denver">America/Denver (Mountain)</option>
+          <option value="America/Phoenix">America/Phoenix (Arizona)</option>
+          <option value="America/Los_Angeles">America/Los_Angeles (Pacific)</option>
+          <option value="America/Anchorage">America/Anchorage (Alaska)</option>
+          <option value="Pacific/Honolulu">Pacific/Honolulu (Hawaii)</option>
+          <option value="UTC">UTC</option>
+        </select>
+      </div>
+
+      <fieldset class="fieldset-inline field-span-2">
+        <legend>Check-In Engine</legend>
+        <div class="radio-group">
+          <div class="radio-option">
+            <input type="radio" id="engine-browser" name="engine_type" value="browser" checked>
+            <label for="engine-browser"><strong>Browser (Playwright)</strong> — Best Akamai stealth &amp; multi-tab accuracy</label>
+          </div>
+          <div class="radio-option">
+            <input type="radio" id="engine-api" name="engine_type" value="api">
+            <label for="engine-api"><strong>Direct API</strong> — Lightweight HTTP client</label>
+          </div>
+          <div class="radio-option">
+            <input type="radio" id="engine-mock" name="engine_type" value="mock">
+            <label for="engine-mock"><strong>Mock Simulator</strong> — Safe dry-run testing</label>
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="trip-poll-interval">Retry Interval (seconds)</label>
+        <input id="trip-poll-interval" name="poll_interval_seconds" type="number" min="0.1" max="10" step="0.1" value="0.5" required>
+      </div>
+
+      <div class="field">
+        <label for="trip-max-poll">Max Retry Window (seconds)</label>
+        <input id="trip-max-poll" name="max_poll_seconds" type="number" min="1" max="300" step="1" value="30" required>
+      </div>
+    </div>
+
+    <div id="trip-passengers-section" class="passengers-editor">
+      <div class="passengers-editor-header">
+        <h2>Passengers</h2>
+        <button id="btn-add-passenger-row" type="button" class="btn btn-secondary btn-xs">+ Add Another Passenger</button>
+      </div>
+      <div id="passenger-rows" class="passenger-rows"></div>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-close-dialog="trip-dialog">Cancel</button>
+      <button id="btn-trip-submit" type="submit" class="btn btn-primary">Save &amp; Arm Trip</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Add Passenger to Existing Trip Modal -->
+<dialog id="passenger-dialog" class="modal modal-sm" aria-labelledby="passenger-dialog-title" closedby="any">
+  <div class="modal-header">
+    <h1 id="passenger-dialog-title">Add Passenger</h1>
+    <button type="button" class="btn-icon-close" data-close-dialog="passenger-dialog" aria-label="Close modal">&times;</button>
+  </div>
+  <form id="passenger-form" class="modal-body" method="post" action="/api/trips" aria-labelledby="passenger-dialog-title">
+    <input type="hidden" id="passenger-trip-id" name="trip_id" value="">
+    <div id="passenger-form-error" class="alert alert-danger hidden" role="alert" aria-live="polite"></div>
+
+    <div class="field">
+      <label for="add-pnr">Confirmation Number (6 chars) <span class="req">*</span></label>
+      <input id="add-pnr" name="confirmation_number" type="text" required minlength="6" maxlength="6" pattern="[A-Za-z0-9]{6}" autofocus placeholder="ABC123" class="mono uppercase">
+    </div>
+    <div class="field">
+      <label for="add-first-name">First Name <span class="req">*</span></label>
+      <input id="add-first-name" name="first_name" type="text" required maxlength="64" placeholder="Jane">
+    </div>
+    <div class="field">
+      <label for="add-last-name">Last Name <span class="req">*</span></label>
+      <input id="add-last-name" name="last_name" type="text" required maxlength="64" placeholder="Doe">
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-close-dialog="passenger-dialog">Cancel</button>
+      <button type="submit" class="btn btn-primary">Add Passenger</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Settings & Diagnostic Logs Modal -->
+<dialog id="settings-dialog" class="modal modal-lg" aria-labelledby="settings-dialog-title" closedby="any">
+  <div class="modal-header">
+    <h1 id="settings-dialog-title">Settings &amp; Diagnostic Logs</h1>
+    <button type="button" class="btn-icon-close" data-close-dialog="settings-dialog" aria-label="Close modal">&times;</button>
+  </div>
+  <div class="modal-body">
+    <form id="settings-form" method="post" action="/api/settings" aria-labelledby="settings-section-heading">
+      <h2 id="settings-section-heading" class="subsection-title">Scheduler Defaults</h2>
+      <div id="settings-form-error" class="alert alert-danger hidden" role="alert" aria-live="polite"></div>
+      <div id="settings-form-success" class="alert alert-success hidden" role="status" aria-live="polite">Settings saved.</div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="set-timezone">Default Timezone</label>
+          <select id="set-timezone" name="timezone">
+            <option value="America/Chicago">America/Chicago (Central)</option>
+            <option value="America/New_York">America/New_York (Eastern)</option>
+            <option value="America/Denver">America/Denver (Mountain)</option>
+            <option value="America/Phoenix">America/Phoenix (Arizona)</option>
+            <option value="America/Los_Angeles">America/Los_Angeles (Pacific)</option>
+            <option value="America/Anchorage">America/Anchorage (Alaska)</option>
+            <option value="Pacific/Honolulu">Pacific/Honolulu (Hawaii)</option>
+            <option value="UTC">UTC</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="set-engine">Default Engine</label>
+          <select id="set-engine" name="engine_type">
+            <option value="browser">Browser (Playwright)</option>
+            <option value="api">Direct API</option>
+            <option value="mock">Mock Simulator</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="set-poll-interval">Default Retry Interval (s)</label>
+          <input id="set-poll-interval" name="poll_interval_seconds" type="number" min="0.1" max="10" step="0.1" value="0.5">
+        </div>
+
+        <div class="field">
+          <label for="set-max-poll">Default Max Retry Window (s)</label>
+          <input id="set-max-poll" name="max_poll_seconds" type="number" min="1" max="300" step="1" value="30">
+        </div>
+
+        <div class="field field-span-2 checkbox-field">
+          <input id="set-debug-screenshots" name="allow_debug_screenshots" type="checkbox">
+          <label for="set-debug-screenshots">
+            <strong>Enable Encrypted Debug Screenshots</strong>
+            <span class="checkbox-desc">Off by default. When enabled, Playwright captures are encrypted with AES-256-GCM and purged after 24 hours.</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="inline-actions">
+        <button type="submit" class="btn btn-primary btn-sm">Save Defaults</button>
+      </div>
+    </form>
+
+    <hr class="divider">
+
+    <section class="logs-section" aria-labelledby="logs-section-heading">
+      <div class="logs-header">
+        <div>
+          <h2 id="logs-section-heading" class="subsection-title">Redacted Diagnostic Logs</h2>
+          <p class="field-help">PNRs, passenger names, and credentials are scrubbed before writing to disk.</p>
+        </div>
+        <button id="btn-refresh-logs" type="button" class="btn btn-secondary btn-xs">Refresh Logs</button>
+      </div>
+      <pre id="logs-viewer" class="logs-viewer">Loading redacted logs&hellip;</pre>
+    </section>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-ghost" data-close-dialog="settings-dialog">Close</button>
+  </div>
+</dialog>
+
+<!-- Encrypted Debug Screenshots Modal -->
+<dialog id="screenshots-dialog" class="modal modal-lg" aria-labelledby="screenshots-dialog-title" closedby="any">
+  <div class="modal-header">
+    <h1 id="screenshots-dialog-title">Encrypted Debug Screenshots</h1>
+    <button type="button" class="btn-icon-close" data-close-dialog="screenshots-dialog" aria-label="Close modal">&times;</button>
+  </div>
+  <div class="modal-body">
+    <div id="screenshots-list" class="screenshots-list"></div>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-ghost" data-close-dialog="screenshots-dialog">Close</button>
+  </div>
+</dialog>
+
+<!-- Confirmation Modal -->
+<dialog id="confirm-dialog" class="modal modal-sm" aria-labelledby="confirm-dialog-title">
+  <div class="modal-header">
+    <h1 id="confirm-dialog-title">Confirm Action</h1>
+  </div>
+  <div class="modal-body">
+    <p id="confirm-dialog-message">Are you sure?</p>
+  </div>
+  <form method="dialog" class="modal-footer">
+    <button value="cancel" class="btn btn-ghost" autofocus>Cancel</button>
+    <button id="btn-confirm-ok" value="confirm" class="btn btn-danger">Confirm</button>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/app.js" defer></script>
+{% endblock %}

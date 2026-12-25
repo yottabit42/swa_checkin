@@ -1,11 +1,11 @@
 """Southwest Airlines API Client, Simulation Engine, and Diagnostic Logging."""
 
+from __future__ import annotations
+
 import asyncio
-import json
-import logging
 import random
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List
 
 from curl_cffi import requests
 
@@ -23,6 +23,23 @@ SWA_WEB_CHECKIN_REVIEW_URL = (
 )
 
 DEFAULT_MOBILE_API_KEY = "l7xx12ebcbc825eb4172b5d44446b020054d"
+
+
+def _mask_pnr(pnr: str) -> str:
+    try:
+        from app.crypto import mask_pnr
+
+        return mask_pnr(pnr)
+    except Exception:
+        clean = (pnr or "").strip().upper()
+        if len(clean) >= 4:
+            return f"{clean[:2]}***{clean[-1]}"
+        return "***"
+
+
+def _positions_summary(boarding_passes: List[BoardingPassInfo]) -> str:
+    positions = [bp.position_str for bp in boarding_passes if bp.position_str]
+    return ", ".join(positions) if positions else "Confirmed"
 
 
 class SouthwestClient:
@@ -50,6 +67,7 @@ class SouthwestClient:
     ) -> CheckInAttemptResult:
         """Attempts to check in for the given reservation via direct HTTP POST."""
         pnr = reservation.confirmation_number
+        masked = _mask_pnr(pnr)
         first_name = reservation.passenger.first_name
         last_name = reservation.passenger.last_name
 
@@ -65,11 +83,13 @@ class SouthwestClient:
 
         headers = self._get_headers()
         logger.debug(
-            f"[{timing_str}] Sending Check-In POST to {SWA_MOBILE_CHECKIN_URL} (Attempt {attempt_num}) | "
-            f"PNR: {pnr}, Name: {first_name} {last_name}"
+            "[%s] Sending Check-In POST to %s (Attempt %s) | res=%s (%s)",
+            timing_str,
+            SWA_MOBILE_CHECKIN_URL,
+            attempt_num,
+            reservation.id,
+            masked,
         )
-        logger.debug(f"[{timing_str}] Outgoing Headers: {json.dumps(headers, indent=2)}")
-        logger.debug(f"[{timing_str}] Outgoing Payload: {json.dumps(payload, indent=2)}")
 
         try:
             req_start = time.perf_counter()
@@ -84,21 +104,21 @@ class SouthwestClient:
             status_code = resp.status_code
             raw_text = resp.text
 
-            # Comprehensive diagnostic logging of response
-            resp_headers = dict(resp.headers)
             logger.info(
-                f"[{timing_str}] Response received in {elapsed_ms:.1f}ms: HTTP {status_code} | "
-                f"Content-Length: {len(raw_text)}"
+                "[%s] Response received for res %s (%s) in %.1fms: HTTP %s | Content-Length: %s",
+                timing_str,
+                reservation.id,
+                masked,
+                elapsed_ms,
+                status_code,
+                len(raw_text),
             )
-            logger.debug(f"[{timing_str}] Response Headers: {json.dumps(resp_headers, indent=2)}")
-            logger.debug(f"[{timing_str}] Response Body Preview (first 500 chars): {raw_text[:500]}")
 
             try:
                 data = resp.json()
             except Exception:
                 data = {}
 
-            # Parse response
             return self._parse_response(
                 reservation_id=reservation.id,
                 attempt_num=attempt_num,
@@ -110,7 +130,7 @@ class SouthwestClient:
             )
 
         except requests.errors.Timeout:
-            logger.error(f"[{timing_str}] HTTP request timed out after {self.timeout}s for PNR {pnr}")
+            logger.error("[%s] HTTP request timed out after %ss for res %s (%s)", timing_str, self.timeout, reservation.id, masked)
             return CheckInAttemptResult(
                 timestamp=current_epoch,
                 attempt_number=attempt_num,
@@ -120,7 +140,14 @@ class SouthwestClient:
                 raw_response_code=None,
             )
         except Exception as e:
-            logger.error(f"[{timing_str}] Network/TLS error for PNR {pnr}: {e}", exc_info=True)
+            logger.error(
+                "[%s] Network/TLS error for res %s (%s): %s",
+                timing_str,
+                reservation.id,
+                masked,
+                e,
+                exc_info=True,
+            )
             return CheckInAttemptResult(
                 timestamp=current_epoch,
                 attempt_number=attempt_num,
@@ -152,9 +179,9 @@ class SouthwestClient:
         # 1. Check for success (200 OK)
         if status_code == 200:
             boarding_passes = self._extract_boarding_passes(data)
-            pos_summary = ", ".join([f"{bp.passenger_name}: {bp.position_str}" for bp in boarding_passes])
-            msg = f"[{timing_str}] Check-in SUCCESS! Boarding: {pos_summary or 'Confirmed'}"
-            logger.info(f"[{timing_str}] {msg}")
+            pos_summary = _positions_summary(boarding_passes)
+            msg = f"[{timing_str}] Check-in SUCCESS! Boarding: {pos_summary}"
+            logger.info("[%s] Check-in SUCCESS for res %s! Boarding: %s", timing_str, reservation_id, pos_summary)
             return CheckInAttemptResult(
                 timestamp=current_epoch,
                 attempt_number=attempt_num,
@@ -183,7 +210,7 @@ class SouthwestClient:
 
         if is_too_early:
             msg = f"[{timing_str}] Flight window not open yet (HTTP 400 Too Early). Retrying..."
-            logger.debug(f"[{timing_str}] {msg}")
+            logger.debug("[%s] %s (res=%s)", timing_str, msg, reservation_id)
             return CheckInAttemptResult(
                 timestamp=current_epoch,
                 attempt_number=attempt_num,
@@ -197,8 +224,10 @@ class SouthwestClient:
         if status_code in (403, 429):
             err_details = f"HTTP {status_code} Forbidden/Blocked. Akamai Bot Manager or IP reputation filter triggered."
             logger.warning(
-                f"[{timing_str}] {err_details} Body: {raw_text[:300]}. "
-                "Recommendation: Switch check-in engine to Stealth Browser Mode in menu [6]."
+                "[%s] %s (res=%s). Recommendation: Switch check-in engine to Stealth Browser Mode.",
+                timing_str,
+                err_details,
+                reservation_id,
             )
             return CheckInAttemptResult(
                 timestamp=current_epoch,
@@ -211,7 +240,7 @@ class SouthwestClient:
 
         # 4. Reservation not found or invalid
         error_msg = data.get("message") or f"HTTP {status_code}"
-        logger.warning(f"[{timing_str}] Southwest error response: {error_msg}")
+        logger.warning("[%s] Southwest error response for res %s: HTTP %s", timing_str, reservation_id, status_code)
         return CheckInAttemptResult(
             timestamp=current_epoch,
             attempt_number=attempt_num,
@@ -261,9 +290,15 @@ class SouthwestClient:
 
         return passes
 
+    def close(self) -> None:
+        try:
+            self.session.close()
+        except Exception:
+            pass
+
 
 class MockSouthwestClient:
-    """Mock/Simulation client for testing scheduling, T-3s trigger, 1s retries, and boarding extraction."""
+    """Mock/Simulation client for testing scheduling, exact-time trigger, retries, and boarding extraction."""
 
     def __init__(self, simulate_success_at_t: bool = True):
         self.simulate_success_at_t = simulate_success_at_t
@@ -281,7 +316,7 @@ class MockSouthwestClient:
                 attempt_number=attempt_num,
                 reservation_id=reservation.id,
                 status=CheckInStatus.TOO_EARLY,
-                message=f"[{timing_str}] SWA (Simulated): Window not open yet (HTTP 400 Too Early). Retrying in 1s...",
+                message=f"[{timing_str}] SWA (Simulated): Window not open yet (HTTP 400 Too Early). Retrying...",
                 raw_response_code=400,
             )
 
@@ -301,7 +336,7 @@ class MockSouthwestClient:
             )
         ]
 
-        pos_summary = f"{reservation.passenger.full_name}: {group}{pos_str}"
+        pos_summary = f"{group}{pos_str}"
         return CheckInAttemptResult(
             timestamp=current_epoch,
             attempt_number=attempt_num,

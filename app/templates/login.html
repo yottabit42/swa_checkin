@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Sign In — SWA Auto Check-In{% endblock %}
+{% block body_class %}page-login{% endblock %}
+
+{% block body %}
+<main class="login-shell">
+  <section class="login-card" aria-labelledby="login-heading">
+    <div class="login-brand">
+      <img src="/static/icon.svg" alt="" width="48" height="48" class="login-logo">
+      <div>
+        <h1 id="login-heading">SWA Auto Check-In</h1>
+        <p class="login-subtitle">Encrypted Flight Check-In Console</p>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-danger" role="alert" aria-live="polite">
+      <strong>{{ "Too Many Attempts" if locked_out else "Authentication Failed" }}</strong>
+      <p>{{ error }}</p>
+      {% if retry_after %}
+      <p class="alert-meta">Please wait {{ retry_after }} seconds before trying again.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <form class="login-form" method="post" action="/login" autocomplete="on" aria-labelledby="login-heading">
+      <div class="field">
+        <label for="password">Master Password</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          required
+          autofocus
+          autocomplete="current-password"
+          aria-describedby="password-help"
+        >
+        <p id="password-help" class="field-help">Sessions use encrypted cookies and automatically expire when idle.</p>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+    </form>
+
+    <footer class="login-footer">
+      <span>AES-256-GCM at rest</span>
+      <span aria-hidden="true">&middot;</span>
+      <span>Zero-PII notifications</span>
+    </footer>
+  </section>
+</main>
+{% endblock %}

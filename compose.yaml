@@ -1,0 +1,66 @@
+services:
+  app:
+    build:
+      context: .
+      # no_cache: true   # Equivalent to --no-cache (forces a clean rebuild of all layers)
+      pull: true # Optional: Equivalent to --pull (fetches latest base image in FROM)
+    pull_policy: build # Forces `docker compose up -d` to always rebuild before starting
+    container_name: swa-checkin-app
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=512m
+      - /dev/shm:size=512m
+    volumes:
+      - ${DATA_PATH:-./data}:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1536m
+    pids_limit: 256
+    env_file:
+      - .env
+    environment:
+      - DATA_DIR=/data
+      - CLOUDFLARE_TUNNEL_TOKEN=
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - internal_net
+      - egress_net
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: swa-checkin-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - internal_net
+      - egress_net
+
+networks:
+  internal_net:
+    internal: true
+  egress_net:
+    driver: bridge

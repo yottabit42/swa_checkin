@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
 
 # Virtual environments & local browser binaries
 .venv/
@@ -9,11 +10,16 @@ venv/
 ENV/
 .playwright-browsers/
 
-# Private reservation data, logs, and screenshots
+# Secrets, encrypted runtime data, databases, logs, and screenshots
+.env
+data/
+*.db
+*.db-wal
+*.db-shm
+*.enc
 reservations.json
 *.log
 *.png
 
-# Environment and OS files
-.env
+# OS files
 .DS_Store

@@ -1,12 +1,13 @@
 """NTP Clock Synchronization Module for sub-second precision check-in timing."""
 
-import logging
 import time
 from typing import Dict, List, Optional
 
 import ntplib
 
-logger = logging.getLogger(__name__)
+from logger_setup import get_logger
+
+logger = get_logger("ntp")
 
 DEFAULT_NTP_SERVERS = [
     "time.google.com",
@@ -18,16 +19,19 @@ DEFAULT_NTP_SERVERS = [
 
 
 class NTPClockSynchronizer:
-    def __init__(self, servers: Optional[List[str]] = None):
+    def __init__(self, servers: Optional[List[str]] = None, retry_cooldown_seconds: float = 60.0):
         self.servers = servers or DEFAULT_NTP_SERVERS
+        self.retry_cooldown_seconds = retry_cooldown_seconds
         self.offset: float = 0.0  # seconds: atomic_time = local_time + offset
         self.delay: float = 0.0
         self.last_sync_time: float = 0.0
+        self._last_attempt_time: float = 0.0
         self.active_server: Optional[str] = None
         self.is_synced: bool = False
 
     def sync(self, timeout: float = 3.0) -> bool:
         """Synchronizes with an external NTP server and calculates clock drift."""
+        self._last_attempt_time = time.time()
         client = ntplib.NTPClient()
         for server in self.servers:
             try:
@@ -52,8 +56,9 @@ class NTPClockSynchronizer:
     def get_atomic_time(self) -> float:
         """Returns the current estimated atomic epoch timestamp in seconds."""
         if not self.is_synced:
-            # Attempt a quick sync if not synced yet
-            self.sync(timeout=1.5)
+            # Respect cooldown so an unreachable NTP server never stalls countdown or polling loops
+            if (time.time() - self._last_attempt_time) >= self.retry_cooldown_seconds:
+                self.sync(timeout=1.5)
         return time.time() + self.offset
 
     def get_status_info(self) -> Dict[str, any]:

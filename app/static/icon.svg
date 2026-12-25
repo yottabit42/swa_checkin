@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="SWA Auto Check-In">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="46" fill="none" stroke="#334155" stroke-width="2" stroke-dasharray="6 6"/>
+  <circle cx="64" cy="64" r="32" fill="none" stroke="#1e3a5f" stroke-width="2"/>
+  <path d="M98 30L28 60l25 9 9 25 36-64z" fill="url(#wing)"/>
+  <path d="M53 69l45-39-36 48-9-9z" fill="#e0f2fe" opacity="0.35"/>
+  <circle cx="96" cy="96" r="14" fill="#10b981"/>
+  <path d="M90 96l4 4 8-9" fill="none" stroke="#06281e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
