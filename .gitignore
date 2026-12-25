@@ -20,6 +20,7 @@ data/
 reservations.json
 *.log
 *.png
+!docs/images/*.png
 
 # OS files
 .DS_Store

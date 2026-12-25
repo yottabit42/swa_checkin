@@ -2,6 +2,16 @@
 
 A hardened, self-hosted web application for automated Southwest Airlines check-in, exposed exclusively through a **Cloudflare Tunnel** (`https://swa.example.com`) with **zero open host ports**.
 
+## Screenshots
+
+### Multi-Trip Dashboard (Masked PNRs & Live NTP Countdown)
+![SWA Auto Check-In Dashboard](docs/images/dashboard.png)
+
+### Master Password Login & Zero-PII Browser Push Notification
+| Master Password Login | Zero-PII Web Push Notification |
+| :---: | :---: |
+| ![Master Password Login](docs/images/login.png) | ![Zero-PII Browser Push Notification](docs/images/push-notification.png) |
+
 ## Features
 
 - **Persistent Multi-Trip Scheduler:** Manage multiple upcoming trips and passengers concurrently; armed trips survive container restarts automatically.
@@ -114,7 +124,7 @@ When configured, the app verifies the RS256 `Cf-Access-Jwt-Assertion` header aga
 
 ## Troubleshooting
 
-- **App refuses to start with encryption/sentinel error:** `DATA_ENCRYPTION_PASSWORD` does not match the key used to create `/data/swa_checkin.db`. Restore the original passphrase in `.env`, or remove the old database volume (`docker compose down -v`) if you intend to start fresh.
+- **App refuses to start with encryption/sentinel error:** `DATA_ENCRYPTION_PASSWORD` does not match the key used to create `/data/swa.db`. Restore the original passphrase in `.env`, or remove the old database volume (`docker compose down -v`) if you intend to start fresh.
 - **`429 Too Many Requests` on login:** Progressive brute-force lockout triggered after repeated wrong passwords (5 fails → 5 min, 10 fails → 30 min, 20 fails → 24 hr). Wait for the `Retry-After` window to expire.
 - **Cloudflare Tunnel shows 502/503:** Confirm `swa-checkin-app` is healthy (`docker compose ps`) and inspect `docker compose logs cloudflared`. Re-run `scripts/setup_cloudflare.py` if the tunnel token was rotated.
 - **CSRF `403` errors behind proxy:** Verify `PUBLIC_ORIGIN` in `.env` exactly matches the URL in your browser (scheme + hostname, e.g. `https://swa.example.com`).
